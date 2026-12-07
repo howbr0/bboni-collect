@@ -11,127 +11,213 @@
   Needs Chrome / Edge with Web Bluetooth: Windows / macOS / Android. Serve over https or
   http://localhost (camera + Bluetooth need a secure context). iOS Safari has no Web Bluetooth: on iPhone use the Bluefy browser app.
 -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Noto+Sans+TC:wght@400;500;700&display=swap">
+<!--
+  Visual direction (redesigned with the "unslop" skill rules by Damir Sokolovsky, CC BY 4.0):
+  a courtside instrument. Graphite like a camera viewfinder, one accent (basketball orange),
+  the session clock set like a scoreboard in tabular mono.
+-->
 <style>
   :root {
-    --bg: #fafafa; --fg: #18181b; --muted: #71717a; --card: #ffffff; --line: #e4e4e7;
-    --accent: #2563eb; --danger: #dc2626; --ok: #16a34a; --chip: #f4f4f5; --warn: #d97706;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg: #09090b; --fg: #fafafa; --muted: #a1a1aa; --card: #18181b; --line: #27272a;
-            --accent: #60a5fa; --danger: #f87171; --ok: #4ade80; --chip: #27272a; --warn: #fbbf24; }
+    --deep: #0f0f10; --bg: #141415; --card: #19191b; --raised: #232325; --hover: #2a2a2d;
+    --line: rgba(237, 237, 237, .08); --line2: rgba(237, 237, 237, .14);
+    --fg: #ededed; --fg2: #a1a1a6; --muted: #85858b;
+    --accent: #f2711c; --accent-ink: #1b0e04; --rec: #e5484d; --ok: #4cc38a; --warn: #e0a53a;
+    --ease: cubic-bezier(.22, 1, .36, 1);
+    --sans: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+    color-scheme: dark;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.45 system-ui, "Microsoft JhengHei", sans-serif; }
-  header { padding: 10px 14px; border-bottom: 1px solid var(--line); display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-  header h1 { font-size: 17px; margin: 0; }
-  main { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 14px; padding: 14px; }
-  @media (max-width: 900px) { main { grid-template-columns: 1fr; padding: 10px; } }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
-  .card h2 { font-size: 14px; margin: 0 0 8px; color: var(--muted); font-weight: 600; }
-  button, select, input { font: inherit; color: var(--fg); background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 7px 11px; }
-  button { cursor: pointer; }
-  button:disabled { opacity: .45; cursor: default; }
-  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
-  button.rec { background: var(--danger); color: #fff; border-color: var(--danger); font-weight: 700; min-width: 120px; }
-  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
-  .muted { color: var(--muted); font-size: 13px; }
-  #stage { position: relative; background: #000; border-radius: 10px; overflow: hidden; aspect-ratio: 16/9; }
-  video { width: 100%; height: 100%; object-fit: contain; display: block; }
-  #badge { position: absolute; top: 10px; left: 10px; background: rgba(0,0,0,.6); color: #fff; padding: 4px 10px; border-radius: 6px; font: 600 15px/1.2 Consolas, monospace; }
-  #badge.on { background: var(--danger); }
-  #blockNow { position: absolute; top: 10px; right: 10px; background: rgba(0,0,0,.6); color: #fff; padding: 4px 10px; border-radius: 6px; }
-  #flash { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,.7); color: #fff; padding: 6px 14px; border-radius: 8px; opacity: 0; transition: opacity .3s; }
-  canvas { width: 100%; height: 90px; display: block; background: var(--chip); border-radius: 8px; }
-  .blocks { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 6px; }
-  .blocks button { padding: 10px 6px; }
-  .blocks button.cur { outline: 2px solid var(--accent); }
-  .stat { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; font-size: 13px; }
-  .stat b { font-family: Consolas, monospace; font-weight: 600; }
-  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--muted); margin-right: 6px; }
-  .dot.ok { background: var(--ok); } .dot.bad { background: var(--danger); } .dot.wait { background: var(--warn); }
-  label.inline { display: flex; gap: 6px; align-items: center; }
-  input.short { width: 84px; }
-  #log { max-height: 160px; overflow: auto; font: 12px/1.4 Consolas, monospace; white-space: pre-wrap; color: var(--muted); }
-  ol.steps { margin: 4px 0 0 18px; padding: 0; font-size: 13px; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 400 15px/1.6 var(--sans); line-break: strict; -webkit-text-size-adjust: 100%; }
+  code { font: 12px/1.5 var(--mono); background: var(--raised); padding: 1px 6px; border-radius: 4px; }
+
+  header { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; padding: 16px 24px; border-bottom: 1px solid var(--line); }
+  header h1 { margin: 0; font-size: 17px; font-weight: 700; }
+  header p { margin: 0; font-size: 13px; color: var(--fg2); }
+
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; padding: 24px; max-width: 1440px; margin: 0 auto; align-items: start; }
+  @media (max-width: 900px) {
+    header { padding: 12px 16px; }
+    main { grid-template-columns: 1fr; gap: 24px; padding: 16px; }
+  }
+
+  /* viewfinder */
+  #stage { position: relative; aspect-ratio: 16 / 9; background: #000; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
+  video { display: block; width: 100%; height: 100%; object-fit: contain; }
+  .chip { position: absolute; top: 12px; display: flex; align-items: center; gap: 8px; padding: 4px 10px; border-radius: 6px;
+          background: rgba(0, 0, 0, .55); color: #fff; font-size: 14px; }
+  #badge { left: 12px; font: 500 15px/1.4 var(--mono); font-variant-numeric: tabular-nums; }
+  #badge.on::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--rec); animation: live 1s steps(2) infinite; }
+  @keyframes live { 50% { opacity: .25; } }
+  #blockNow { right: 12px; }
+  #blockNow:empty { display: none; }
+  #flash { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); padding: 8px 16px; border-radius: 8px;
+           background: rgba(0, 0, 0, .7); color: #fff; font-size: 14px; white-space: nowrap; opacity: 0; transition: opacity 180ms var(--ease); }
+
+  /* controls */
+  button, select, input { font: inherit; color: var(--fg); }
+  button, select, input:not([type="checkbox"]) { height: 40px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line2); background: var(--raised); }
+  button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer;
+           transition: background-color 150ms var(--ease), border-color 150ms var(--ease), transform 120ms var(--ease); }
+  button:hover:not(:disabled) { background: var(--hover); }
+  button:active:not(:disabled) { transform: scale(.98); }
+  button:disabled { opacity: .4; cursor: default; }
+  button:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 500; }
+  button.primary:hover:not(:disabled) { background: #f5843a; }
+  input[type="checkbox"] { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+  svg.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+
+  .controls { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 8px; align-items: center; margin-top: 12px; }
+  .controls button { height: 48px; padding: 0 20px; }
+  #btnRec { font-size: 16px; font-weight: 500; justify-content: flex-start; }
+  #btnRec .ico { width: 14px; height: 14px; border-radius: 50%; background: var(--rec); transition: border-radius 150ms var(--ease); }
+  #btnRec.on { border-color: var(--rec); }
+  #btnRec.on .ico { border-radius: 3px; }
+  #recInfo:empty { display: none; }
+  @media (max-width: 900px) {
+    .controls { grid-template-columns: 1fr 1fr; }
+    #btnRec { grid-column: 1 / -1; justify-content: center; }
+  }
+
+  /* sections in the main column */
+  .sec { margin-top: 24px; }
+  .sec-h { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+  .sec-h h2 { margin: 0; font-size: 15px; font-weight: 700; }
+  .cap, .muted { font-size: 13px; color: var(--fg2); }
+  .blocks { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 8px; }
+  .blocks button { height: auto; min-height: 56px; padding: 8px 12px; display: grid; justify-items: center; align-content: center; gap: 0; text-align: center; }
+  .blocks .zh { font-size: 15px; font-weight: 500; }
+  .blocks .code { font: 12px/1.4 var(--mono); color: var(--muted); }
+  .blocks button.cur { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+  .blocks button.cur .code { color: var(--accent); }
+  .legend { display: flex; gap: 16px; font-size: 13px; color: var(--fg2); }
+  .legend span { display: inline-flex; align-items: center; gap: 8px; }
+  .legend i { width: 12px; height: 2px; border-radius: 1px; background: var(--accent); }
+  .legend i.g { background: var(--fg2); }
+  canvas { display: block; width: 100%; height: 120px; background: var(--deep); border: 1px solid var(--line); border-radius: 10px; }
+
+  /* setup panel */
+  .panel { background: var(--card); border: 1px solid var(--line); border-radius: 16px; }
+  .panel section { padding: 16px 20px; }
+  .panel section + section { border-top: 1px solid var(--line); }
+  .panel h2 { margin: 0; display: flex; align-items: baseline; gap: 8px; font-size: 15px; font-weight: 700; }
+  .panel h2 .n { font: 500 13px var(--mono); color: var(--muted); }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+  label.inline { display: inline-flex; align-items: center; gap: 8px; }
+  label.check { display: flex; align-items: flex-start; gap: 10px; margin-top: 12px; cursor: pointer; }
+  label.check input { margin-top: 3px; }
+  label.check .cap { display: block; }
+  input.short { width: 96px; }
+  .stat { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin-top: 16px; font-size: 13px; }
+  .stat > span { color: var(--fg2); display: inline-flex; align-items: center; }
+  .stat b { font: 400 13px/1.6 var(--mono); font-variant-numeric: tabular-nums; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); margin-right: 8px; flex: none; }
+  .dot.ok { background: var(--ok); } .dot.bad { background: var(--rec); } .dot.wait { background: var(--warn); }
+  .panel p { margin: 12px 0 0; }
+  #dl a { color: var(--fg2); font: 12px/1.6 var(--mono); }
+  #recover .row span { font-size: 13px; color: var(--fg2); }
+  ol.steps { margin: 12px 0 0; padding-left: 20px; font-size: 13px; color: var(--fg2); line-height: 1.8; }
+  #log { max-height: 160px; overflow: auto; margin-top: 12px; font: 12px/1.5 var(--mono); white-space: pre-wrap; color: var(--muted); }
+  #log:empty::before { content: "還沒有紀錄"; }
 </style>
 </head>
 <body>
 <header>
   <h1>收案錄製</h1>
-  <span class="muted">相機＋Bboni 原始 IMU 同一時鐘 → <code>autolabel.py</code> 自動標註</span>
+  <p>影片和 Bboni 手環 IMU 用同一個時鐘記錄</p>
 </header>
 <main>
-  <section>
+  <div>
     <div id="stage"><video id="preview" playsinline muted autoplay></video>
-      <div id="badge">待機</div><div id="blockNow"></div><div id="flash"></div></div>
-    <div class="row">
-      <button id="btnRec" class="rec" disabled>● 開始錄製</button>
+      <div id="badge" class="chip">待機</div><div id="blockNow" class="chip"></div><div id="flash"></div></div>
+    <div class="controls">
+      <button id="btnRec" disabled><span class="ico"></span><span class="lbl">開始錄製</span></button>
       <button id="btnClap">拍手對時</button>
       <button id="btnMark">註記</button>
       <span id="recInfo" class="muted"></span>
     </div>
-    <div class="card" style="margin-top:10px">
-      <h2>段落（每段開始時按一下；自動標註會用它當先驗，評估也靠它分段）</h2>
+
+    <section class="sec">
+      <div class="sec-h"><h2>段落</h2><span class="cap">每段開始時按一下，自動標註會照段落分段</span></div>
       <div class="blocks" id="blocks"></div>
-    </div>
-    <div class="card" style="margin-top:10px">
-      <h2>手環 IMU（最近 10 秒：橘＝|加速度| g，藍＝|角速度|／500 dps）</h2>
-      <canvas id="chart" width="900" height="90"></canvas>
-    </div>
-  </section>
-  <aside>
-    <div class="card">
-      <h2>1. 受試者</h2>
+    </section>
+
+    <section class="sec">
+      <div class="sec-h"><h2>手環 IMU</h2>
+        <div class="legend"><span><i></i>加速度 |a|，0–4 g</span><span><i class="g"></i>角速度 |ω|，0–500 dps</span></div></div>
+      <canvas id="chart" width="900" height="120"></canvas>
+    </section>
+  </div>
+
+  <aside class="panel">
+    <section>
+      <h2><span class="n">1</span>受試者</h2>
       <div class="row">
         <label class="inline">編號 <input id="subj" class="short" value="S01"></label>
         <label class="inline">第 <select id="day"><option value="d1">1</option><option value="d2">2</option><option value="d3">3</option></select> 次</label>
+      </div>
+      <div class="row">
         <label class="inline">手環戴在 <select id="hand"><option value="right">右手</option><option value="left">左手</option></select></label>
       </div>
-    </div>
-    <div class="card" style="margin-top:10px">
-      <h2>2. 手環</h2>
+    </section>
+
+    <section>
+      <h2><span class="n">2</span>手環</h2>
       <div class="row">
-        <button id="btnBand" class="primary">連線手環</button>
+        <button id="btnBand" class="primary"><svg class="i" viewBox="0 0 24 24"><path d="m7 7 10 10-5 5V2l5 5L7 17"/></svg>連線手環</button>
         <button id="btnImuCfg" disabled title="寫入 FF90：訓練資料的設定">設成 16 g／2000 dps／50 Hz</button>
       </div>
-      <div class="row">
-        <label class="inline"><input type="checkbox" id="chkResult"> 同時記錄手環結果</label>
-        <input id="resUuid" class="short" value="190A,F005" title="SUUID,CUUID（hex）">
-      </div>
-      <div class="row"><label class="inline"><input type="checkbox" id="chkDemo"> 示範模式（假 IMU，沒有手環時試流程）</label></div>
-      <div class="stat" style="margin-top:8px">
+      <div class="stat">
         <span><span id="bandDot" class="dot"></span>狀態</span><b id="bandState">未連線</b>
         <span>IMU 設定</span><b id="imuCfg">—</b>
         <span>收到</span><b id="imuCount">0</b>
         <span>速率／漏收</span><b id="imuRate">—</b>
         <span>電量</span><b id="batt">—</b>
       </div>
-      <p class="muted">連線後手臂自然垂下靜止 2 秒（離線重算時用開頭當校正）。</p>
-    </div>
-    <div class="card" style="margin-top:10px">
-      <h2>3. 相機</h2>
+      <p class="muted">連線後手臂自然垂下，靜止 2 秒，離線重算時會用開頭當校正。</p>
+      <label class="check"><input type="checkbox" id="chkResult"><span>同時記錄手環結果<span class="cap">服務／特徵 UUID</span></span></label>
+      <div class="row"><input id="resUuid" class="short" value="190A,F005" title="SUUID,CUUID（hex）" style="width:140px;font-family:var(--mono)"></div>
+      <label class="check"><input type="checkbox" id="chkDemo"><span>示範模式<span class="cap">沒有手環時，用假 IMU 試流程</span></span></label>
+    </section>
+
+    <section>
+      <h2><span class="n">3</span>相機</h2>
       <div class="row">
         <select id="cam"></select>
         <select id="res"><option value="1280x720">720p</option><option value="1920x1080">1080p</option></select>
         <select id="fps"><option>60</option><option>30</option></select>
-        <label class="inline"><input type="checkbox" id="chkAudio" checked> 錄音</label>
       </div>
-      <div class="row"><button id="btnCam">開啟相機</button><span id="camInfo" class="muted"></span></div>
-    </div>
-    <div class="card" style="margin-top:10px">
-      <h2>4. 存檔</h2>
-      <div class="row"><button id="btnDir">選擇存檔資料夾</button><span id="dirInfo" class="muted">沒選：停止後下載（錄影中會先暫存在瀏覽器，當掉可恢復）</span></div>
+      <label class="check"><input type="checkbox" id="chkAudio" checked><span>錄音</span></label>
+      <div class="row"><button id="btnCam"><svg class="i" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>開啟相機</button><span id="camInfo" class="muted"></span></div>
+    </section>
+
+    <section>
+      <h2><span class="n">4</span>存檔</h2>
+      <div class="row"><button id="btnDir"><svg class="i" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>選擇存檔資料夾</button></div>
+      <p id="dirInfo" class="muted">沒選資料夾就在停止後下載。錄影中會先暫存在瀏覽器，當掉可以恢復。</p>
       <div class="row" id="dl"></div>
       <div id="recover"></div>
-      <ol class="steps muted">
-        <li>連手環 → 開相機 → 開始錄製</li>
-        <li>按「sync」→ 面向鏡頭拍手 3 下</li>
-        <li>照 SOP 每段開始時按段落鈕</li>
-        <li>結束：再拍手 → 停止 → 存檔</li>
-        <li>電腦：<code>python collect_app/autolabel.py run 資料夾/S01_d1</code></li>
+    </section>
+
+    <section>
+      <h2>流程</h2>
+      <ol class="steps">
+        <li>連手環，開相機，開始錄製</li>
+        <li>按「對時」，面向鏡頭拍手 3 下</li>
+        <li>照 SOP 每段開始時按段落</li>
+        <li>結束時再拍手，停止，存檔</li>
+        <li>電腦上執行 <code>autolabel.py run 資料夾/S01_d1</code></li>
       </ol>
-    </div>
-    <div class="card" style="margin-top:10px"><h2>紀錄</h2><div id="log"></div></div>
+    </section>
+
+    <section>
+      <h2>紀錄</h2>
+      <div id="log"></div>
+    </section>
   </aside>
 </main>
 <script>
@@ -162,7 +248,7 @@ function bandState(s, cls) { $("bandState").textContent = s; $("bandDot").classN
 // ---------------------------------------------------------------- blocks / marks
 for (const [k, zh] of BLOCKS) {
   const b = document.createElement("button");
-  b.textContent = `${zh}（${k}）`; b.dataset.k = k;
+  b.innerHTML = `<span class="zh">${zh}</span><span class="code">${k}</span>`; b.dataset.k = k;
   b.onclick = () => addMark("block", k, zh);
   $("blocks").appendChild(b);
 }
@@ -300,7 +386,7 @@ listCams();
 
 // ---------------------------------------------------------------- saving
 $("btnDir").onclick = async () => {
-  if (!window.showDirectoryPicker) { $("dirInfo").textContent = "這個瀏覽器不能選資料夾（手機）：停止後下載"; return; }
+  if (!window.showDirectoryPicker) { $("dirInfo").textContent = "這個瀏覽器不能選資料夾，停止後會直接下載"; return; }
   try { dir = await window.showDirectoryPicker({ mode: "readwrite" }); $("dirInfo").textContent = "存到：" + dir.name; }
   catch (e) { /* cancelled */ }
 };
@@ -408,7 +494,7 @@ async function start() {
     const v = $("preview");                          // capture time of the first frame after start
     if (v.requestVideoFrameCallback) v.requestVideoFrameCallback((now, m) => { t0Frame = m.captureTime || m.expectedDisplayTime || now; });
     $("badge").classList.add("on");
-    $("btnRec").textContent = "■ 停止";
+    $("btnRec").classList.add("on"); $("btnRec").querySelector(".lbl").textContent = "停止";
     log(`開始錄製 ${prefix()}（${recMime || "預設格式"}）`);
     flushTimer = setInterval(flush, 5000);
   };
@@ -420,7 +506,7 @@ function stop() { tStop = performance.now(); rec.stop(); }
 
 async function finish(useDb) {
   clearInterval(flushTimer);
-  $("badge").classList.remove("on"); $("badge").textContent = "存檔中…"; $("btnRec").textContent = "● 開始錄製";
+  $("badge").classList.remove("on"); $("badge").textContent = "存檔中…"; $("btnRec").classList.remove("on"); $("btnRec").querySelector(".lbl").textContent = "開始錄製";
   try { wake && (await wake.release()); } catch (e) { /* ignore */ }
   const p = prefix(), ext = recExt();
   try {
@@ -454,7 +540,7 @@ async function listRecover() {
   let ss = [];
   try { ss = (await dbSessions()).filter((x) => x.sid !== sid); } catch (e) { return; }
   const box = $("recover");
-  box.innerHTML = ss.length ? '<div class="muted">瀏覽器裡的錄影暫存（沒存成功或還沒刪）：</div>' : "";
+  box.innerHTML = ss.length ? '<div class="muted">瀏覽器裡還有這些錄影暫存（沒存成功或還沒刪）</div>' : "";
   for (const s of ss) {
     const row = document.createElement("div"); row.className = "row";
     row.innerHTML = `<span>${s.prefix}　${new Date(s.when).toLocaleString()}</span>`;
@@ -480,25 +566,30 @@ listRecover();
 
 // ---------------------------------------------------------------- live view
 const cv = $("chart"), g = cv.getContext("2d");
+const css = getComputedStyle(document.documentElement), cvar = (n) => css.getPropertyValue(n).trim();
+const CHART = { acc: cvar("--accent"), gyro: cvar("--fg2"), grid: "rgba(237,237,237,.06)" };
 function draw() {
   const now = performance.now();
-  if (t0 !== null) $("badge").textContent = "● " + fmt((now - t0) / 1000);
+  if (t0 !== null) $("badge").textContent = fmt((now - t0) / 1000);
   $("imuCount").textContent = imu.length;
   const recent = imu.filter((r) => r[0] > now - 10000);
   if (recent.length > 1) {
     const hz = (recent.length - 1) / ((recent.at(-1)[0] - recent[0][0]) / 1000);
     $("imuRate").textContent = `${hz.toFixed(1)} Hz／漏 ${lost}`;
   }
-  const W = cv.width = cv.clientWidth * devicePixelRatio, H = cv.height = 90 * devicePixelRatio;
+  const W = cv.width = cv.clientWidth * devicePixelRatio, H = cv.height = cv.clientHeight * devicePixelRatio;
   g.clearRect(0, 0, W, H);
+  g.strokeStyle = CHART.grid; g.lineWidth = devicePixelRatio; g.beginPath();
+  for (let k = 1; k < 10; k++) { const x = Math.round(W * k / 10) + .5; g.moveTo(x, 0); g.lineTo(x, H); }
+  g.stroke();
   const ka = cfg.acc / 32768, kg = cfg.gyro / 32768;
   const line = (f, col, scale) => {
     g.strokeStyle = col; g.lineWidth = 1.5 * devicePixelRatio; g.beginPath();
     recent.forEach((r, i) => { const x = W * (1 - (now - r[0]) / 10000), y = H - Math.min(1, f(r) / scale) * (H - 4) - 2; i ? g.lineTo(x, y) : g.moveTo(x, y); });
     g.stroke();
   };
-  line((r) => Math.hypot(r[2], r[3], r[4]) * ka, "#ea580c", 4);
-  line((r) => Math.hypot(r[5], r[6], r[7]) * kg, "#2563eb", 500);
+  line((r) => Math.hypot(r[5], r[6], r[7]) * kg, CHART.gyro, 500);
+  line((r) => Math.hypot(r[2], r[3], r[4]) * ka, CHART.acc, 4);
   if (recent.length && now - recent.at(-1)[0] > 1000 && (wantBand || demoTimer)) bandState("超過 1 秒沒收到 IMU", "wait");
   else if (recent.length && wantBand) bandState("連線中，收 IMU", "ok");
   requestAnimationFrame(draw);
