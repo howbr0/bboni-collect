@@ -118,6 +118,20 @@
   .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); margin-right: 8px; flex: none; }
   .dot.ok { background: var(--ok); } .dot.bad { background: var(--rec); } .dot.wait { background: var(--warn); }
   .panel p { margin: 12px 0 0; }
+  .panel p.warn, .note.warn { color: var(--warn); }
+  .band { margin-top: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); cursor: default; }
+  .band.sel { border-color: var(--accent); }
+  .band-h { display: flex; align-items: center; gap: 8px; }
+  .band-h .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+  .band-h .dot { margin-right: 0; }
+  .band-h button { height: 32px; padding: 0 10px; font-size: 13px; }
+  .bmeta { margin-top: 4px; font: 12px/1.6 var(--mono); color: var(--fg2); font-variant-numeric: tabular-nums; }
+  .band .row { margin-top: 8px; }
+  .band select, .band input:not([type="checkbox"]) { height: 36px; padding: 0 8px; }
+  .band input.subj { width: 72px; font-family: var(--mono); }
+  .band label.inline { font-size: 13px; color: var(--fg2); }
+  .band button.wr { height: 32px; font-size: 13px; }
+  .note { font-size: 12px; color: var(--fg2); }
   #dl a { color: var(--fg2); font: 12px/1.6 var(--mono); }
   #recover .row span { font-size: 13px; color: var(--fg2); }
   ol.steps { margin: 12px 0 0; padding-left: 20px; font-size: 13px; color: var(--fg2); line-height: 1.8; }
@@ -147,7 +161,7 @@
     </section>
 
     <section class="sec">
-      <div class="sec-h"><h2>手環 IMU</h2>
+      <div class="sec-h"><h2>手環 IMU <span id="chartWho" class="cap" style="font-weight:400"></span></h2>
         <div class="legend"><span><i></i>加速度 |a|，0–4 g</span><span><i class="g"></i>角速度 |ω|，0–500 dps</span></div></div>
       <canvas id="chart" width="900" height="120"></canvas>
     </section>
@@ -155,33 +169,24 @@
 
   <aside class="panel">
     <section>
-      <h2><span class="n">1</span>受試者</h2>
+      <h2><span class="n">1</span>場次</h2>
       <div class="row">
         <label class="inline">編號 <input id="subj" class="short" value="S01"></label>
         <label class="inline">第 <select id="day"><option value="d1">1</option><option value="d2">2</option><option value="d3">3</option></select> 次</label>
       </div>
-      <div class="row">
-        <label class="inline">手環戴在 <select id="hand"><option value="right">右手</option><option value="left">左手</option></select></label>
-      </div>
+      <p class="muted">影片和段落檔用這個編號命名；每個手環的 IMU 檔用戴的人命名。</p>
     </section>
 
     <section>
       <h2><span class="n">2</span>手環</h2>
       <div class="row">
-        <button id="btnBand" class="primary"><svg class="i" viewBox="0 0 24 24"><path d="m7 7 10 10-5 5V2l5 5L7 17"/></svg>連線手環</button>
-        <button id="btnImuCfg" disabled title="寫入 FF90：訓練資料的設定">設成 16 g／2000 dps／50 Hz</button>
+        <button id="btnBand" class="primary"><svg class="i" viewBox="0 0 24 24"><path d="m7 7 10 10-5 5V2l5 5L7 17"/></svg>新增手環</button>
+        <button id="btnDemo">新增示範手環</button>
       </div>
-      <div class="stat">
-        <span><span id="bandDot" class="dot"></span>狀態</span><b id="bandState">未連線</b>
-        <span>IMU 設定</span><b id="imuCfg">—</b>
-        <span>收到</span><b id="imuCount">0</b>
-        <span>速率／漏收</span><b id="imuRate">—</b>
-        <span>電量</span><b id="batt">—</b>
-      </div>
-      <p class="muted">連線後手臂自然垂下，靜止 2 秒，離線重算時會用開頭當校正。</p>
-      <label class="check"><input type="checkbox" id="chkResult"><span>同時記錄手環結果<span class="cap">服務／特徵 UUID</span></span></label>
+      <div id="bandList"></div>
+      <p id="bandHint" class="muted">可以連好幾個手環，每個各自設定戴的人和 IMU 範圍。連線後手臂自然垂下，靜止 2 秒，離線重算時會用開頭當校正。</p>
+      <label class="check"><input type="checkbox" id="chkResult"><span>同時記錄手環結果<span class="cap">連線前勾選；服務／特徵 UUID</span></span></label>
       <div class="row"><input id="resUuid" class="short" value="190A,F005" title="SUUID,CUUID（hex）" style="width:140px;font-family:var(--mono)"></div>
-      <label class="check"><input type="checkbox" id="chkDemo"><span>示範模式<span class="cap">沒有手環時，用假 IMU 試流程</span></span></label>
     </section>
 
     <section>
@@ -190,6 +195,7 @@
         <select id="cam"></select>
         <select id="res"><option value="1280x720">720p</option><option value="1920x1080">1080p</option></select>
         <select id="fps"><option>60</option><option>30</option></select>
+        <select id="vbr" aria-label="影片位元率"><option value="4">4 Mbps</option><option value="8" selected>8 Mbps</option><option value="12">12 Mbps</option><option value="16">16 Mbps</option></select>
       </div>
       <label class="check"><input type="checkbox" id="chkAudio" checked><span>錄音</span></label>
       <div class="row"><button id="btnCam"><svg class="i" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>開啟相機</button><span id="camInfo" class="muted"></span></div>
@@ -230,20 +236,29 @@ const $ = (id) => document.getElementById(id);
 const U = (x) => typeof x === "number" ? `0000${x.toString(16).padStart(4, "0")}-0000-1000-8000-00805f9b34fb` : x;
 const BLOCKS = [["sync", "對時"], ["warmup", "熱身"], ["drill_shot", "定點投籃"], ["drill_pass", "傳球"],
                 ["drill_dribble", "運球"], ["drill_other", "其他動作"], ["scrimmage", "比賽"], ["rest", "休息"]];
-const ACC = { 0: 2, 1: 4, 2: 8, 3: 16 }, GYR = { 0: 250, 1: 500, 2: 1000, 3: 2000 }, RATE = { 0: 10, 1: 20, 2: 50, 3: 100, 4: 200 };
+const ACC = [2, 4, 8, 16], GYR = [250, 500, 1000, 2000], RATE = [10, 20, 50, 100, 200];   // FF90 bytes = index into these
+const TRAIN = { acc: 16, gyro: 2000, rate: 50 };                                            // what the models were trained on
+const cfgText = (c) => `${c.acc} g／${c.gyro} dps／${c.rate} Hz`;
+const isTrain = (c) => cfgText(c) === cfgText(TRAIN);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-let device = null, server = null, cfg = { acc: 16, gyro: 2000, rate: 50 };
-let imu = [];            // [perf_ms, device_ms, ax, ay, az, gx, gy, gz]
-let results = [];        // [epoch_s, hex]
+// One entry per wristband (real or demo). Each keeps its own IMU rows, settings and wearer.
+const bands = [];
+let shown = null;        // band drawn in the chart
+let recBands = [];       // bands in the current recording (fixed at start)
 let marks = [];          // {perf, label, note}
 let stream = null, rec = null, chunks = [], recMime = "", t0 = null, t0Frame = null, tStop = null;
 let dir = null;
-let wake = null, demoTimer = null, wantBand = false, lastDev = null, lost = 0, curBlock = "";
+let wake = null, curBlock = "";
 
 function log(s) { const d = $("log"); d.textContent = new Date().toLocaleTimeString() + "  " + s + "\n" + d.textContent; }
 function flash(s) { const f = $("flash"); f.textContent = s; f.style.opacity = 1; clearTimeout(flash.t); flash.t = setTimeout(() => (f.style.opacity = 0), 1300); }
 function prefix() { return `${$("subj").value.trim() || "S00"}_${$("day").value}`; }
-function bandState(s, cls) { $("bandState").textContent = s; $("bandDot").className = "dot " + (cls || ""); }
+function since(rows, tmin) {             // first index with rows[i][0] >= tmin (rows are in time order)
+  let lo = 0, hi = rows.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (rows[m][0] < tmin) lo = m + 1; else hi = m; }
+  return lo;
+}
 
 // ---------------------------------------------------------------- blocks / marks
 for (const [k, zh] of BLOCKS) {
@@ -265,98 +280,187 @@ $("btnClap").onclick = () => addMark("clap", "按鈕（約略）", "拍手");
 $("btnMark").onclick = () => { const n = prompt("註記內容（例如：斷線、重做、球出界）", ""); if (n !== null) addMark("mark", n, "註記"); };
 const fmt = (s) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`;
 
-// ---------------------------------------------------------------- band (Web Bluetooth)
-function onImu(ev) {
-  const dv = ev.target.value;
-  if (dv.byteLength < 16) return;
-  const v = [0, 2, 4, 6, 8, 10].map((o) => dv.getInt16(o, true));
-  pushImu(performance.now(), dv.getUint32(12, true), v);
+// ---------------------------------------------------------------- bands: list UI
+function nextSubj() {
+  const used = new Set(bands.map((x) => x.subj));
+  if (!used.has($("subj").value.trim() || "S01")) return $("subj").value.trim() || "S01";
+  for (let i = 1; ; i++) { const s = "S" + String(i).padStart(2, "0"); if (!used.has(s)) return s; }
 }
-function pushImu(perf, dms, v) {
-  if (lastDev !== null) { const k = Math.round((dms - lastDev) / (1000 / cfg.rate)); if (k > 1 && k < 500) lost += k - 1; }
-  lastDev = dms;
-  imu.push([perf, dms, ...v]);
+function newBand(kind, name) {
+  const b = { kind, name, device: null, server: null, cfg: { ...TRAIN }, imu: [], results: [], lost: 0, lastDev: null,
+              want: true, timer: null, batt: null, state: "連線中…", cls: "wait", subj: nextSubj(), hand: "right",
+              flushed: 0, prefix: "", el: null, q: null };
+  b.onImu = (ev) => {                     // one function per band, so a reconnect cannot add it twice
+    const dv = ev.target.value;
+    if (dv.byteLength < 16) return;
+    pushImu(b, performance.now(), dv.getUint32(12, true), [0, 2, 4, 6, 8, 10].map((o) => dv.getInt16(o, true)));
+  };
+  b.onRes = (ev) => {
+    const v = ev.target.value, u = new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+    b.results.push([Date.now() / 1000, Array.from(u, (x) => x.toString(16).padStart(2, "0")).join("")]);
+  };
+  bands.push(b); renderBand(b);
+  if (!shown) shown = b;
+  markShown();
+  return b;
 }
-function onResult(ev) {
-  const b = new Uint8Array(ev.target.value.buffer);
-  results.push([Date.now() / 1000, Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("")]);
+function renderBand(b) {
+  const el = document.createElement("div"); el.className = "band";
+  el.innerHTML = `
+    <div class="band-h"><span class="dot wait"></span><span class="name"></span><button class="rm">移除</button></div>
+    <div class="bmeta"></div>
+    <div class="row"><label class="inline">受試者 <input class="subj"></label>
+      <select class="hand" aria-label="戴在哪隻手"><option value="right">右手</option><option value="left">左手</option></select></div>
+    <div class="row">
+      <select class="acc" aria-label="加速度範圍">${ACC.map((v) => `<option value="${v}">${v} g</option>`).join("")}</select>
+      <select class="gyro" aria-label="角速度範圍">${GYR.map((v) => `<option value="${v}">${v} dps</option>`).join("")}</select>
+      <select class="rate" aria-label="取樣率">${RATE.map((v) => `<option value="${v}">${v} Hz</option>`).join("")}</select>
+    </div>
+    <div class="row"><button class="wr" disabled>寫入設定</button><span class="note"></span></div>`;
+  const q = (s) => el.querySelector(s);
+  b.el = el; b.q = q;
+  q(".name").textContent = b.name;
+  q(".subj").value = b.subj; q(".hand").value = b.hand;
+  q(".subj").onchange = () => { b.subj = q(".subj").value.trim() || b.subj; q(".subj").value = b.subj; markShown(); };
+  q(".hand").onchange = () => { b.hand = q(".hand").value; markShown(); };
+  for (const k of ["acc", "gyro", "rate"]) q("." + k).onchange = () => cfgUi(b);
+  q(".wr").onclick = () => writeCfg(b);
+  q(".rm").onclick = () => removeBand(b);
+  el.onclick = (e) => { if (!e.target.closest("select, input, button")) { shown = b; markShown(); } };
+  $("bandList").appendChild(el);
+  setCfg(b, b.cfg);
 }
-async function charOf(svc, ch) { return (await server.getPrimaryService(U(svc))).getCharacteristic(U(ch)); }
+function setState(b, s, cls) { b.state = s; b.cls = cls || ""; b.q(".dot").className = "dot " + b.cls; }
+function setCfg(b, c) { b.cfg = c; for (const k of ["acc", "gyro", "rate"]) b.q("." + k).value = c[k]; cfgUi(b); }
+const selCfg = (b) => ({ acc: +b.q(".acc").value, gyro: +b.q(".gyro").value, rate: +b.q(".rate").value });
+function cfgUi(b) {
+  const s = selCfg(b), changed = cfgText(s) !== cfgText(b.cfg), live = !!b.server || b.kind === "demo";
+  b.q(".wr").disabled = !changed || !live || t0 !== null;
+  const n = b.q(".note");
+  n.textContent = changed ? `手環目前 ${cfgText(b.cfg)}` : isTrain(b.cfg) ? "和訓練資料相同" : "和訓練資料（16 g／2000 dps／50 Hz）不同";
+  n.className = "note " + (!changed && !isTrain(b.cfg) ? "warn" : "");
+}
+function markShown() {
+  for (const x of bands) x.el.classList.toggle("sel", x === shown && bands.length > 1);
+  $("chartWho").textContent = shown ? `${shown.subj} ${shown.hand === "left" ? "左手" : "右手"}` + (bands.length > 1 ? "，點手環卡片切換" : "") : "";
+}
+function lockBands(on) {                 // wearer and settings are fixed while recording
+  for (const b of bands) { for (const k of [".subj", ".hand", ".acc", ".gyro", ".rate"]) b.q(k).disabled = on; cfgUi(b); }
+  $("btnBand").disabled = on; $("btnDemo").disabled = on;
+}
+function removeBand(b) {
+  if (t0 !== null && recBands.includes(b) && !confirm(`錄影中，移除 ${b.name}？之後不再收資料，已收到的照樣存檔。`)) return;
+  b.want = false; clearInterval(b.timer);
+  try { if (b.device && b.device.gatt.connected) b.device.gatt.disconnect(); } catch (e) { /* ignore */ }
+  bands.splice(bands.indexOf(b), 1); b.el.remove();
+  if (shown === b) shown = bands[0] || null;
+  markShown();
+  log(`已移除 ${b.name}`);
+}
 
-async function subscribe() {
+// ---------------------------------------------------------------- bands: Web Bluetooth
+function pushImu(b, perf, dms, v) {
+  if (b.lastDev !== null) { const k = Math.round((dms - b.lastDev) / (1000 / b.cfg.rate)); if (k > 1 && k < 500) b.lost += k - 1; }
+  b.lastDev = dms;
+  b.imu.push([perf, dms, ...v]);
+}
+async function charOf(b, svc, ch) { return (await b.server.getPrimaryService(U(svc))).getCharacteristic(U(ch)); }
+async function readCfg(b) {
   try {
-    const c = await charOf(0xff00, 0xff90);
-    const b = new Uint8Array((await c.readValue()).buffer);
-    cfg = { acc: ACC[b[0]] || 16, gyro: GYR[b[1]] || 2000, rate: RATE[b[2]] || 50 };
-  } catch (e) { log("讀 FF90 失敗，假設 16 g／2000 dps／50 Hz：" + e.message); }
-  $("imuCfg").textContent = `${cfg.acc} g／${cfg.gyro} dps／${cfg.rate} Hz`;
-  if (cfg.acc !== 16 || cfg.gyro !== 2000 || cfg.rate !== 50) log("⚠ IMU 設定和訓練資料不同（16 g／2000 dps／50 Hz）");
-  try { const c = await charOf(0x180f, 0x2a19); $("batt").textContent = (await c.readValue()).getUint8(0) + " %"; } catch (e) { /* optional */ }
-  const ch = await charOf(0x1600, 0x1603);
-  ch.addEventListener("characteristicvaluechanged", onImu);
+    const v = await (await charOf(b, 0xff00, 0xff90)).readValue(), u = new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+    setCfg(b, { acc: ACC[u[0]] ?? 16, gyro: GYR[u[1]] ?? 2000, rate: RATE[u[2]] ?? 50 });
+  } catch (e) { log(`${b.name}：讀 FF90 失敗，假設 ${cfgText(TRAIN)}：${e.message}`); }
+}
+async function subscribe(b) {
+  await readCfg(b);
+  if (!isTrain(b.cfg)) log(`${b.name}：IMU 設定 ${cfgText(b.cfg)}，和訓練資料不同`);
+  try { b.batt = (await (await charOf(b, 0x180f, 0x2a19)).readValue()).getUint8(0); } catch (e) { /* optional */ }
+  const ch = await charOf(b, 0x1600, 0x1603);
+  ch.addEventListener("characteristicvaluechanged", b.onImu);
   await ch.startNotifications();
   if ($("chkResult").checked) {
     try {
       const [s, c] = $("resUuid").value.split(",").map((x) => parseInt(x, 16));
-      const rc = await charOf(s, c);
-      rc.addEventListener("characteristicvaluechanged", onResult);
+      const rc = await charOf(b, s, c);
+      rc.addEventListener("characteristicvaluechanged", b.onRes);
       await rc.startNotifications();
-      log("同時記錄手環結果 " + $("resUuid").value);
-    } catch (e) { log("訂閱手環結果失敗：" + e.message); }
+      log(`${b.name}：同時記錄手環結果 ${$("resUuid").value}`);
+    } catch (e) { log(`${b.name}：訂閱手環結果失敗：${e.message}`); }
   }
-  bandState("連線中，收 IMU", "ok");
+  setState(b, "收 IMU", "ok");
 }
-async function connect() {
-  server = await device.gatt.connect();
-  await subscribe();
-  $("btnImuCfg").disabled = false;
+async function connect(b) {
+  b.server = await b.device.gatt.connect();
+  await subscribe(b);
+  cfgUi(b);
 }
 $("btnBand").onclick = async () => {
-  if (!navigator.bluetooth) { bandState(IOS ? "iPhone 的 Safari／Chrome 不支援網頁藍牙：請到 App Store 下載「Bluefy」，用 Bluefy 開這個網址" : "這個瀏覽器不支援 Web Bluetooth（用 Chrome／Edge）", "bad"); return; }
+  if (!navigator.bluetooth) {
+    $("bandHint").textContent = IOS ? "iPhone 的 Safari／Chrome 不支援網頁藍牙：請到 App Store 下載「Bluefy」，用 Bluefy 開這個網址。" : "這個瀏覽器不支援 Web Bluetooth，請用 Chrome 或 Edge。";
+    $("bandHint").classList.add("warn"); return;
+  }
+  let device;
   try {
-    let opt = [0x1600, 0xff00, 0x180f, 0x180a, 0x1900];
+    const opt = [0x1600, 0xff00, 0x180f, 0x180a, 0x1900];
     const s = parseInt(($("resUuid").value.split(",")[0] || "0"), 16); if (s) opt.push(s);
     device = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: opt.map(U) });
-    device.addEventListener("gattserverdisconnected", reconnect);
-    wantBand = true;
-    bandState("連線中…", "wait");
-    await connect();
-    log("已連線 " + (device.name || device.id));
-  } catch (e) { bandState("連線失敗：" + e.message, "bad"); }
+  } catch (e) { if (e.name !== "NotFoundError") log("選手環失敗：" + e.message); return; }   // NotFoundError = chooser cancelled
+  if (bands.some((x) => x.device && x.device.id === device.id)) { flash("這個手環已經在清單裡"); return; }
+  const b = newBand("ble", device.name || "手環 " + device.id.slice(0, 6));
+  b.device = device;
+  device.addEventListener("gattserverdisconnected", () => reconnect(b));
+  try { await connect(b); log("已連線 " + b.name); }
+  catch (e) { setState(b, "連線失敗：" + e.message, "bad"); }
 };
-async function reconnect() {
-  $("btnImuCfg").disabled = true;
-  if (!wantBand) return;
-  bandState("斷線，重新連線中…", "wait");
-  if (t0 !== null) marks.push({ perf: performance.now(), label: "mark", note: "手環斷線" });
-  log("手環斷線，自動重連");
-  for (let i = 0; wantBand && i < 1000; i++) {
-    await new Promise((r) => setTimeout(r, Math.min(5000, 1000 * (i + 1))));
-    try { await connect(); log("已重新連線"); if (t0 !== null) marks.push({ perf: performance.now(), label: "mark", note: "手環重連" }); return; }
-    catch (e) { bandState(`重連失敗 ${i + 1} 次，繼續試`, "wait"); }
+async function reconnect(b) {
+  b.server = null; cfgUi(b);
+  if (!b.want) return;
+  setState(b, "斷線，重新連線中…", "wait");
+  if (t0 !== null) marks.push({ perf: performance.now(), label: "mark", note: `手環斷線 ${b.subj}` });
+  log(`${b.name} 斷線，自動重連`);
+  for (let i = 0; b.want && i < 1000; i++) {
+    await sleep(Math.min(5000, 1000 * (i + 1)));
+    if (!b.want) return;
+    try {
+      await connect(b); log(`${b.name} 已重新連線`);
+      if (t0 !== null) marks.push({ perf: performance.now(), label: "mark", note: `手環重連 ${b.subj}` });
+      return;
+    } catch (e) { setState(b, `重連失敗 ${i + 1} 次，繼續試`, "wait"); }
   }
 }
-$("btnImuCfg").onclick = async () => {
-  if (!confirm("寫入手環 IMU 設定 16 g／2000 dps／50 Hz？（訓練資料的設定）")) return;
+async function writeCfg(b) {
+  const s = selCfg(b);
+  const warn = isTrain(s) ? "" : "\n\n注意：和訓練資料（16 g／2000 dps／50 Hz）不同，自動標註用的模型會變不準。";
+  if (!confirm(`寫入 ${b.name} 的 IMU 設定：${cfgText(s)}？${warn}`)) return;
+  if (b.kind === "demo") { setCfg(b, s); startDemo(b); log(`${b.name}：設定改成 ${cfgText(s)}`); return; }
   try {
-    const wc = await charOf(0xff00, 0xff90), buf = Uint8Array.of(3, 3, 2);
-    await (wc.writeValueWithResponse ? wc.writeValueWithResponse(buf) : wc.writeValue(buf));
-    cfg = { acc: 16, gyro: 2000, rate: 50 }; $("imuCfg").textContent = "16 g／2000 dps／50 Hz"; log("已寫入 IMU 設定");
-  } catch (e) { log("寫入失敗：" + e.message); }
+    const c = await charOf(b, 0xff00, 0xff90), buf = Uint8Array.of(ACC.indexOf(s.acc), GYR.indexOf(s.gyro), RATE.indexOf(s.rate));
+    await (c.writeValueWithResponse ? c.writeValueWithResponse(buf) : c.writeValue(buf));
+    b.lastDev = null;
+    await readCfg(b);
+    log(`${b.name}：已寫入 ${cfgText(s)}` + (cfgText(b.cfg) !== cfgText(s) ? `，但讀回來是 ${cfgText(b.cfg)}` : ""));
+  } catch (e) { log(`${b.name}：寫入失敗：${e.message}`); }
+}
+
+// ---------------------------------------------------------------- bands: demo (fake IMU, to try the flow)
+$("btnDemo").onclick = () => {
+  const b = newBand("demo", "示範手環 " + (bands.filter((x) => x.kind === "demo").length + 1));
+  b.batt = 100; setState(b, "示範（假 IMU）", "ok"); startDemo(b); cfgUi(b);
 };
-$("chkDemo").onchange = () => {
-  clearInterval(demoTimer); demoTimer = null;
-  if (!$("chkDemo").checked) { bandState("未連線"); return; }
-  let n = 0; const base = 100000;
-  demoTimer = setInterval(() => {                 // 50 Hz fake: still arm + a swing every 3 s
-    const t = n / 50, ph = t % 3, sw = ph < 0.6 ? Math.sin(Math.PI * ph / 0.6) : 0;
-    const v = [Math.round(-2048 + 1500 * sw), Math.round(300 * Math.sin(t)), Math.round(100 + 900 * sw),
-               Math.round(6000 * sw), Math.round(-3000 * sw), Math.round(200 * Math.sin(3 * t))];
-    if (Math.random() > 0.03) pushImu(performance.now(), base + 20 * n, v);
-    n++;
+function startDemo(b) {                  // still arm + a swing every 3 s, at the band's own rate and range
+  clearInterval(b.timer); b.lastDev = null;
+  const dt = 1000 / b.cfg.rate, ka = 16 / b.cfg.acc, kg = 2000 / b.cfg.gyro, ph0 = Math.random() * 3, base = 100000;
+  const t1 = performance.now(), cl = (x) => Math.max(-32768, Math.min(32767, Math.round(x)));
+  let n = 0;
+  b.timer = setInterval(() => {
+    for (const due = Math.floor((performance.now() - t1) / dt); n <= due; n++) {
+      const t = n * dt / 1000 + ph0, ph = t % 3, sw = ph < 0.6 ? Math.sin(Math.PI * ph / 0.6) : 0;
+      const v = [cl(ka * (-2048 + 1500 * sw)), cl(ka * 300 * Math.sin(t)), cl(ka * (100 + 900 * sw)),
+                 cl(kg * 6000 * sw), cl(kg * -3000 * sw), cl(kg * 200 * Math.sin(3 * t))];
+      if (Math.random() > 0.03) pushImu(b, t1 + n * dt, base + Math.round(n * dt), v);
+    }
   }, 20);
-  bandState("示範模式（假 IMU）", "ok");
-};
+}
 
 // ---------------------------------------------------------------- camera
 async function listCams() {
@@ -425,7 +529,7 @@ $("btnRec").onclick = async () => { if (rec && rec.state === "recording") stop()
 // Everything recorded goes to IndexedDB as it arrives (video chunks every second, IMU every 5 s,
 // marks on change), so a crashed tab / dead phone keeps what was recorded: reopen the page and
 // use "恢復". A normal stop assembles the files from there and then deletes them.
-let sid = null, nPart = 0, imuFlushed = 0, flushTimer = null;
+let sid = null, nPart = 0, flushTimer = null;
 const dbp = new Promise((res, rej) => {
   if (!window.indexedDB) { rej(new Error("no IndexedDB")); return; }
   const r = indexedDB.open("collect_rec", 1);
@@ -452,38 +556,54 @@ async function dbDrop(id) {
 }
 const imuCsv = (rows) => rows.map((r) => [(r[0] - t0).toFixed(1), ...r.slice(1)].join(",")).join("\r\n");
 const marksCsv = (ms, base) => "t_s,label,note\r\n" + ms.map((m) => `${((m.perf - base) / 1000).toFixed(3)},${m.label},"${(m.note || "").replace(/"/g, '""')}"`).join("\r\n") + "\r\n";
-function metaNow() {
-  const s = stream ? stream.getVideoTracks()[0].getSettings() : {};
+function assignPrefixes(list) {           // per band file prefix: wearer + day (+ hand / number when shared)
+  const day = $("day").value, n = {}, used = new Set();
+  for (const b of list) n[b.subj] = (n[b.subj] || 0) + 1;
+  for (const b of list) {
+    let p = `${b.subj}_${day}` + (n[b.subj] > 1 ? "_" + (b.hand === "left" ? "L" : "R") : "");
+    for (let k = 2; used.has(p); k++) p = `${b.subj}_${day}_${k}`;
+    used.add(p); b.prefix = p;
+  }
+}
+function metaNow(b) {
+  const s = stream ? stream.getVideoTracks()[0].getSettings() : {}, p = prefix();
   return {
-    subject: $("subj").value.trim(), day: $("day").value, hand: $("hand").value,
+    subject: b ? b.subj : $("subj").value.trim(), day: $("day").value, hand: b ? b.hand : null,
+    session: p, bands_in_session: recBands.map((x) => x.prefix),
     started_at: new Date(Date.now() - (performance.now() - t0)).toISOString(),
-    acc_fsr_g: cfg.acc, gyro_fsr_dps: cfg.gyro, rate_hz: cfg.rate,
-    band: device ? (device.name || device.id) : ($("chkDemo").checked ? "demo" : null),
-    video: { mime: recMime, width: s.width, height: s.height, fps: s.frameRate },
+    acc_fsr_g: b ? b.cfg.acc : null, gyro_fsr_dps: b ? b.cfg.gyro : null, rate_hz: b ? b.cfg.rate : null,
+    band: b ? b.name : null, band_kind: b ? b.kind : null,
+    video: { mime: recMime, width: s.width, height: s.height, fps: s.frameRate, bitrate_mbps: Number($("vbr").value), file: `${p}_video.${recExt()}` },
+    marks_file: `${p}_marks.csv`,
     first_frame_capture_ms: t0Frame !== null ? +(t0Frame - t0).toFixed(1) : null,
-    user_agent: navigator.userAgent, tool: "collect_app/recorder.html v1.1",
+    user_agent: navigator.userAgent, tool: "collect_app/recorder.html v1.2",
   };
 }
 async function flush() {                             // IMU rows + marks + meta into the database
   if (!sid || t0 === null) return;
-  const rows = imu.filter((r) => r[0] >= t0 - 5000).slice(imuFlushed);
-  imuFlushed += rows.length;
   try {
-    if (rows.length) await dbPut("parts", { sid, kind: "i", data: imuCsv(rows) });
-    await dbPut("sess", { sid, prefix: prefix(), ext: recExt(), marks: marksCsv(marks, t0), meta: metaNow(), when: Date.now() });
+    for (const [i, b] of recBands.entries()) {
+      const rows = b.imu.slice(since(b.imu, t0 - 5000) + b.flushed);
+      b.flushed += rows.length;
+      if (rows.length) await dbPut("parts", { sid, kind: "i", b: i, data: imuCsv(rows) });
+    }
+    await dbPut("sess", { sid, prefix: prefix(), ext: recExt(), marks: marksCsv(marks, t0), meta: metaNow(recBands[0]),
+                          bands: recBands.map((b) => ({ prefix: b.prefix, meta: metaNow(b) })), when: Date.now() });
   } catch (e) { log("寫入瀏覽器資料庫失敗：" + e.message); }
 }
 const recExt = () => (recMime.startsWith("video/mp4") ? "mp4" : "webm");
 
 async function start() {
   if (!stream) return;
-  if (!imu.length && !$("chkDemo").checked && !confirm("手環沒有資料。只錄影片？")) return;
+  if (!bands.some((b) => b.imu.length) && !confirm("手環沒有資料。只錄影片？")) return;
+  recBands = bands.slice(); assignPrefixes(recBands);
+  for (const b of recBands) b.flushed = 0;
   recMime = pickMime();
   chunks = []; marks = []; t0 = null; t0Frame = null; curBlock = ""; $("dl").innerHTML = "";
-  sid = `${prefix()}_${Date.now()}`; nPart = 0; imuFlushed = 0;
+  sid = `${prefix()}_${Date.now()}`; nPart = 0;
   let useDb = true;
   try { await dbp; } catch (e) { useDb = false; }
-  rec = new MediaRecorder(stream, { mimeType: recMime, videoBitsPerSecond: 8e6 });
+  rec = new MediaRecorder(stream, { mimeType: recMime, videoBitsPerSecond: Number($("vbr").value) * 1e6 });
   rec.ondataavailable = (e) => {
     if (!e.data.size) return;
     if (useDb) dbPut("parts", { sid, kind: "v", n: nPart++, data: e.data }).catch((err) => { log("影片片段寫不進資料庫，改放記憶體：" + err.message); useDb = false; chunks.push(e.data); });
@@ -495,7 +615,8 @@ async function start() {
     if (v.requestVideoFrameCallback) v.requestVideoFrameCallback((now, m) => { t0Frame = m.captureTime || m.expectedDisplayTime || now; });
     $("badge").classList.add("on");
     $("btnRec").classList.add("on"); $("btnRec").querySelector(".lbl").textContent = "停止";
-    log(`開始錄製 ${prefix()}（${recMime || "預設格式"}）`);
+    lockBands(true);
+    log(`開始錄製 ${prefix()}（${recMime || "預設格式"}）` + (recBands.length ? `，手環：${recBands.map((b) => b.prefix).join("、")}` : ""));
     flushTimer = setInterval(flush, 5000);
   };
   rec.onstop = () => finish(useDb);
@@ -517,19 +638,22 @@ async function finish(useDb) {
       video = new Blob(parts.map((x) => x.data).concat(chunks), { type: recMime || "video/webm" });
     } else video = new Blob(chunks, { type: recMime || "video/webm" });
     await saveBlob(`${p}_video.${ext}`, video);
-    const rows = imu.filter((r) => r[0] >= t0 - 5000 && r[0] <= tStop + 2000);   // 5 s before: calibration pose
-    await saveText(`${p}_imu.csv`, "t_ms,device_ms,ax,ay,az,gx,gy,gz\r\n" + imuCsv(rows) + "\r\n");
     await saveText(`${p}_marks.csv`, marksCsv(marks, t0));
-    if (results.length) await saveText(`${p}_band.csv`, results.map((r) => r.join(",")).join("\r\n") + "\r\n");
-    const meta = Object.assign(metaNow(), { duration_s: +((tStop - t0) / 1000).toFixed(2), imu_rows: rows.length, imu_lost_est: lost });
-    meta.video.file = `${p}_video.${ext}`;
-    await saveText(`${p}_meta.json`, JSON.stringify(meta, null, 1));
-    log(`完成：影片 ${(video.size / 1e6).toFixed(1)} MB，IMU ${rows.length} 筆，段落／註記 ${marks.length} 個`);
+    const dur = { duration_s: +((tStop - t0) / 1000).toFixed(2) }, got = [];
+    for (const b of recBands) {                    // one IMU file + meta per band; 5 s before start = calibration pose
+      const rows = b.imu.slice(since(b.imu, t0 - 5000), since(b.imu, tStop + 2000));
+      await saveText(`${b.prefix}_imu.csv`, "t_ms,device_ms,ax,ay,az,gx,gy,gz\r\n" + imuCsv(rows) + "\r\n");
+      if (b.results.length) await saveText(`${b.prefix}_band.csv`, b.results.map((r) => r.join(",")).join("\r\n") + "\r\n");
+      await saveText(`${b.prefix}_meta.json`, JSON.stringify(Object.assign(metaNow(b), dur, { imu_rows: rows.length, imu_lost_est: b.lost }), null, 1));
+      got.push(`${b.prefix} ${rows.length} 筆`);
+    }
+    if (!recBands.some((b) => b.prefix === p)) await saveText(`${p}_meta.json`, JSON.stringify(Object.assign(metaNow(null), dur), null, 1));
+    log(`完成：影片 ${(video.size / 1e6).toFixed(1)} MB，IMU ${got.join("、") || "沒有"}，段落／註記 ${marks.length} 個`);
     flash("已存檔");
     if (useDb && !dir) log("手機下載完成前請不要關頁；確定檔案都在之後，暫存會在下次開頁時列出，可以刪除");
     else if (useDb) await dbDrop(sid);
   } catch (e) { log("存檔失敗（錄影還在瀏覽器資料庫，重開頁面可恢復）：" + e.message); alert("存檔失敗：" + e.message); }
-  sid = null;
+  sid = null; lockBands(false);
   $("badge").textContent = "待機"; t0 = null; $("blockNow").textContent = "";
   for (const b of $("blocks").children) b.classList.remove("cur");
   listRecover();
@@ -554,13 +678,19 @@ async function listRecover() {
 async function recoverOne(s) {
   const parts = await dbParts(s.sid);
   const v = parts.filter((x) => x.kind === "v").sort((a, b) => a.n - b.n);
-  const im = parts.filter((x) => x.kind === "i").map((x) => x.data);
-  const p = s.prefix + "_recovered";
-  await saveBlob(`${p}_video.${s.ext}`, new Blob(v.map((x) => x.data), { type: s.meta.video.mime || "video/webm" }));
-  await saveText(`${p}_imu.csv`, "t_ms,device_ms,ax,ay,az,gx,gy,gz\r\n" + im.join("\r\n") + "\r\n");
-  await saveText(`${p}_marks.csv`, s.marks);
-  await saveText(`${p}_meta.json`, JSON.stringify(Object.assign({}, s.meta, { recovered: true, video_chunks: v.length }), null, 1));
-  log(`已恢復 ${p}：影片 ${v.length} 秒片段、IMU ${im.length} 批`);
+  const p = s.prefix + "_recovered", vfile = `${p}_video.${s.ext}`, mfile = `${p}_marks.csv`;
+  await saveBlob(vfile, new Blob(v.map((x) => x.data), { type: s.meta.video.mime || "video/webm" }));
+  await saveText(mfile, s.marks);
+  const list = s.bands || [{ prefix: s.prefix, meta: s.meta }];      // older records: one band
+  for (const [i, bd] of list.entries()) {
+    const im = parts.filter((x) => x.kind === "i" && (x.b ?? 0) === i).map((x) => x.data);
+    const bp = bd.prefix + "_recovered";
+    await saveText(`${bp}_imu.csv`, "t_ms,device_ms,ax,ay,az,gx,gy,gz\r\n" + im.join("\r\n") + "\r\n");
+    const meta = Object.assign({}, bd.meta, { recovered: true, video_chunks: v.length, marks_file: mfile });
+    meta.video = Object.assign({}, meta.video, { file: vfile });
+    await saveText(`${bp}_meta.json`, JSON.stringify(meta, null, 1));
+  }
+  log(`已恢復 ${p}：影片 ${v.length} 秒片段，手環 ${list.map((x) => x.prefix).join("、")}`);
 }
 listRecover();
 
@@ -568,30 +698,37 @@ listRecover();
 const cv = $("chart"), g = cv.getContext("2d");
 const css = getComputedStyle(document.documentElement), cvar = (n) => css.getPropertyValue(n).trim();
 const CHART = { acc: cvar("--accent"), gyro: cvar("--fg2"), grid: "rgba(237,237,237,.06)" };
+let lastMeta = 0;
 function draw() {
   const now = performance.now();
   if (t0 !== null) $("badge").textContent = fmt((now - t0) / 1000);
-  $("imuCount").textContent = imu.length;
-  const recent = imu.filter((r) => r[0] > now - 10000);
-  if (recent.length > 1) {
-    const hz = (recent.length - 1) / ((recent.at(-1)[0] - recent[0][0]) / 1000);
-    $("imuRate").textContent = `${hz.toFixed(1)} Hz／漏 ${lost}`;
-  }
   const W = cv.width = cv.clientWidth * devicePixelRatio, H = cv.height = cv.clientHeight * devicePixelRatio;
   g.clearRect(0, 0, W, H);
   g.strokeStyle = CHART.grid; g.lineWidth = devicePixelRatio; g.beginPath();
   for (let k = 1; k < 10; k++) { const x = Math.round(W * k / 10) + .5; g.moveTo(x, 0); g.lineTo(x, H); }
   g.stroke();
-  const ka = cfg.acc / 32768, kg = cfg.gyro / 32768;
-  const line = (f, col, scale) => {
-    g.strokeStyle = col; g.lineWidth = 1.5 * devicePixelRatio; g.beginPath();
-    recent.forEach((r, i) => { const x = W * (1 - (now - r[0]) / 10000), y = H - Math.min(1, f(r) / scale) * (H - 4) - 2; i ? g.lineTo(x, y) : g.moveTo(x, y); });
-    g.stroke();
-  };
-  line((r) => Math.hypot(r[5], r[6], r[7]) * kg, CHART.gyro, 500);
-  line((r) => Math.hypot(r[2], r[3], r[4]) * ka, CHART.acc, 4);
-  if (recent.length && now - recent.at(-1)[0] > 1000 && (wantBand || demoTimer)) bandState("超過 1 秒沒收到 IMU", "wait");
-  else if (recent.length && wantBand) bandState("連線中，收 IMU", "ok");
+  if (shown) {
+    const recent = shown.imu.slice(since(shown.imu, now - 10000));
+    const ka = shown.cfg.acc / 32768, kg = shown.cfg.gyro / 32768;
+    const line = (f, col, scale) => {
+      g.strokeStyle = col; g.lineWidth = 1.5 * devicePixelRatio; g.beginPath();
+      recent.forEach((r, i) => { const x = W * (1 - (now - r[0]) / 10000), y = H - Math.min(1, f(r) / scale) * (H - 4) - 2; i ? g.lineTo(x, y) : g.moveTo(x, y); });
+      g.stroke();
+    };
+    line((r) => Math.hypot(r[5], r[6], r[7]) * kg, CHART.gyro, 500);
+    line((r) => Math.hypot(r[2], r[3], r[4]) * ka, CHART.acc, 4);
+  }
+  if (now - lastMeta > 250) {                       // per band status line, 4 times a second
+    lastMeta = now;
+    for (const b of bands) {
+      const i0 = since(b.imu, now - 10000), n = b.imu.length - i0, last = n ? b.imu[b.imu.length - 1][0] : null;
+      const hz = n > 1 ? (n - 1) / ((last - b.imu[i0][0]) / 1000) : null;
+      if (last !== null && now - last > 1000 && (b.server || b.kind === "demo")) setState(b, "超過 1 秒沒收到 IMU", "wait");
+      else if (last !== null && (b.server || b.kind === "demo") && b.cls !== "ok") setState(b, b.kind === "demo" ? "示範（假 IMU）" : "收 IMU", "ok");
+      b.q(".bmeta").textContent = [b.state, `${b.imu.length} 筆`, hz ? `${hz.toFixed(1)} Hz` : "— Hz", `漏 ${b.lost}`,
+                                   b.batt !== null ? `電量 ${b.batt} %` : null].filter(Boolean).join(" · ");
+    }
+  }
   requestAnimationFrame(draw);
 }
 requestAnimationFrame(draw);
