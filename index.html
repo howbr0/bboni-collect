@@ -9,7 +9,7 @@
   Bboni raw IMU (BLE 1600/1603) on ONE clock (performance.now), plus the block marks tapped
   during the session. Output files go to collect_app/autolabel.py, which labels them with YOLO.
   Needs Chrome / Edge with Web Bluetooth: Windows / macOS / Android. Serve over https or
-  http://localhost (camera + Bluetooth need a secure context). iOS Safari has no Web Bluetooth.
+  http://localhost (camera + Bluetooth need a secure context). iOS Safari has no Web Bluetooth: on iPhone use the Bluefy browser app.
 -->
 <style>
   :root {
@@ -135,7 +135,11 @@
   </aside>
 </main>
 <script>
+// Everything lives in one function scope (no globals), so names cannot clash with
+// scripts that iOS Web-Bluetooth browsers such as Bluefy inject into the page.
+(() => {
 "use strict";
+const IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const $ = (id) => document.getElementById(id);
 const U = (x) => typeof x === "number" ? `0000${x.toString(16).padStart(4, "0")}-0000-1000-8000-00805f9b34fb` : x;
 const BLOCKS = [["sync", "對時"], ["warmup", "熱身"], ["drill_shot", "定點投籃"], ["drill_pass", "傳球"],
@@ -222,7 +226,7 @@ async function connect() {
   $("btnImuCfg").disabled = false;
 }
 $("btnBand").onclick = async () => {
-  if (!navigator.bluetooth) { bandState("這個瀏覽器不支援 Web Bluetooth（用 Chrome／Edge；iPhone 不行）", "bad"); return; }
+  if (!navigator.bluetooth) { bandState(IOS ? "iPhone 的 Safari／Chrome 不支援網頁藍牙：請到 App Store 下載「Bluefy」，用 Bluefy 開這個網址" : "這個瀏覽器不支援 Web Bluetooth（用 Chrome／Edge）", "bad"); return; }
   try {
     let opt = [0x1600, 0xff00, 0x180f, 0x180a, 0x1900];
     const s = parseInt(($("resUuid").value.split(",")[0] || "0"), 16); if (s) opt.push(s);
@@ -249,7 +253,8 @@ async function reconnect() {
 $("btnImuCfg").onclick = async () => {
   if (!confirm("寫入手環 IMU 設定 16 g／2000 dps／50 Hz？（訓練資料的設定）")) return;
   try {
-    await (await charOf(0xff00, 0xff90)).writeValueWithResponse(Uint8Array.of(3, 3, 2));
+    const wc = await charOf(0xff00, 0xff90), buf = Uint8Array.of(3, 3, 2);
+    await (wc.writeValueWithResponse ? wc.writeValueWithResponse(buf) : wc.writeValue(buf));
     cfg = { acc: 16, gyro: 2000, rate: 50 }; $("imuCfg").textContent = "16 g／2000 dps／50 Hz"; log("已寫入 IMU 設定");
   } catch (e) { log("寫入失敗：" + e.message); }
 };
@@ -312,7 +317,16 @@ async function saveBlob(name, blob) {
   }
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob); a.download = name; a.textContent = name;
-  a.className = "muted"; $("dl").appendChild(a); a.click();
+  a.className = "muted"; $("dl").appendChild(a);
+  const file = new File([blob], name, { type: blob.type || "application/octet-stream" });
+  if (IOS && navigator.canShare && navigator.canShare({ files: [file] })) {
+    // iOS: downloads from in-app browsers (Bluefy) are unreliable; the share sheet ("儲存到檔案") works.
+    const b = document.createElement("button");
+    b.textContent = "分享／儲存 " + name;
+    b.onclick = () => navigator.share({ files: [file], title: name }).catch((e) => log("分享取消：" + e.message));
+    $("dl").appendChild(b);
+    log("iPhone：按「分享／儲存」→「儲存到檔案」");
+  } else a.click();
 }
 
 // ---------------------------------------------------------------- recording
@@ -491,6 +505,7 @@ function draw() {
 }
 requestAnimationFrame(draw);
 window.addEventListener("beforeunload", (e) => { if (t0 !== null) { e.preventDefault(); e.returnValue = ""; } });
+})();
 </script>
 </body>
 </html>
