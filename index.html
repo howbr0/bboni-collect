@@ -1,0 +1,496 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>收案錄製（相機＋手環 IMU）</title>
+<!--
+  Data-collection recorder (collect_app/README.md). Records the phone / laptop camera and the
+  Bboni raw IMU (BLE 1600/1603) on ONE clock (performance.now), plus the block marks tapped
+  during the session. Output files go to collect_app/autolabel.py, which labels them with YOLO.
+  Needs Chrome / Edge with Web Bluetooth: Windows / macOS / Android. Serve over https or
+  http://localhost (camera + Bluetooth need a secure context). iOS Safari has no Web Bluetooth.
+-->
+<style>
+  :root {
+    --bg: #fafafa; --fg: #18181b; --muted: #71717a; --card: #ffffff; --line: #e4e4e7;
+    --accent: #2563eb; --danger: #dc2626; --ok: #16a34a; --chip: #f4f4f5; --warn: #d97706;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #09090b; --fg: #fafafa; --muted: #a1a1aa; --card: #18181b; --line: #27272a;
+            --accent: #60a5fa; --danger: #f87171; --ok: #4ade80; --chip: #27272a; --warn: #fbbf24; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 15px/1.45 system-ui, "Microsoft JhengHei", sans-serif; }
+  header { padding: 10px 14px; border-bottom: 1px solid var(--line); display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  header h1 { font-size: 17px; margin: 0; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 14px; padding: 14px; }
+  @media (max-width: 900px) { main { grid-template-columns: 1fr; padding: 10px; } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+  .card h2 { font-size: 14px; margin: 0 0 8px; color: var(--muted); font-weight: 600; }
+  button, select, input { font: inherit; color: var(--fg); background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 7px 11px; }
+  button { cursor: pointer; }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button.rec { background: var(--danger); color: #fff; border-color: var(--danger); font-weight: 700; min-width: 120px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+  .muted { color: var(--muted); font-size: 13px; }
+  #stage { position: relative; background: #000; border-radius: 10px; overflow: hidden; aspect-ratio: 16/9; }
+  video { width: 100%; height: 100%; object-fit: contain; display: block; }
+  #badge { position: absolute; top: 10px; left: 10px; background: rgba(0,0,0,.6); color: #fff; padding: 4px 10px; border-radius: 6px; font: 600 15px/1.2 Consolas, monospace; }
+  #badge.on { background: var(--danger); }
+  #blockNow { position: absolute; top: 10px; right: 10px; background: rgba(0,0,0,.6); color: #fff; padding: 4px 10px; border-radius: 6px; }
+  #flash { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,.7); color: #fff; padding: 6px 14px; border-radius: 8px; opacity: 0; transition: opacity .3s; }
+  canvas { width: 100%; height: 90px; display: block; background: var(--chip); border-radius: 8px; }
+  .blocks { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 6px; }
+  .blocks button { padding: 10px 6px; }
+  .blocks button.cur { outline: 2px solid var(--accent); }
+  .stat { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; font-size: 13px; }
+  .stat b { font-family: Consolas, monospace; font-weight: 600; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--muted); margin-right: 6px; }
+  .dot.ok { background: var(--ok); } .dot.bad { background: var(--danger); } .dot.wait { background: var(--warn); }
+  label.inline { display: flex; gap: 6px; align-items: center; }
+  input.short { width: 84px; }
+  #log { max-height: 160px; overflow: auto; font: 12px/1.4 Consolas, monospace; white-space: pre-wrap; color: var(--muted); }
+  ol.steps { margin: 4px 0 0 18px; padding: 0; font-size: 13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>收案錄製</h1>
+  <span class="muted">相機＋Bboni 原始 IMU 同一時鐘 → <code>autolabel.py</code> 自動標註</span>
+</header>
+<main>
+  <section>
+    <div id="stage"><video id="preview" playsinline muted autoplay></video>
+      <div id="badge">待機</div><div id="blockNow"></div><div id="flash"></div></div>
+    <div class="row">
+      <button id="btnRec" class="rec" disabled>● 開始錄製</button>
+      <button id="btnClap">拍手對時</button>
+      <button id="btnMark">註記</button>
+      <span id="recInfo" class="muted"></span>
+    </div>
+    <div class="card" style="margin-top:10px">
+      <h2>段落（每段開始時按一下；自動標註會用它當先驗，評估也靠它分段）</h2>
+      <div class="blocks" id="blocks"></div>
+    </div>
+    <div class="card" style="margin-top:10px">
+      <h2>手環 IMU（最近 10 秒：橘＝|加速度| g，藍＝|角速度|／500 dps）</h2>
+      <canvas id="chart" width="900" height="90"></canvas>
+    </div>
+  </section>
+  <aside>
+    <div class="card">
+      <h2>1. 受試者</h2>
+      <div class="row">
+        <label class="inline">編號 <input id="subj" class="short" value="S01"></label>
+        <label class="inline">第 <select id="day"><option value="d1">1</option><option value="d2">2</option><option value="d3">3</option></select> 次</label>
+        <label class="inline">手環戴在 <select id="hand"><option value="right">右手</option><option value="left">左手</option></select></label>
+      </div>
+    </div>
+    <div class="card" style="margin-top:10px">
+      <h2>2. 手環</h2>
+      <div class="row">
+        <button id="btnBand" class="primary">連線手環</button>
+        <button id="btnImuCfg" disabled title="寫入 FF90：訓練資料的設定">設成 16 g／2000 dps／50 Hz</button>
+      </div>
+      <div class="row">
+        <label class="inline"><input type="checkbox" id="chkResult"> 同時記錄手環結果</label>
+        <input id="resUuid" class="short" value="190A,F005" title="SUUID,CUUID（hex）">
+      </div>
+      <div class="row"><label class="inline"><input type="checkbox" id="chkDemo"> 示範模式（假 IMU，沒有手環時試流程）</label></div>
+      <div class="stat" style="margin-top:8px">
+        <span><span id="bandDot" class="dot"></span>狀態</span><b id="bandState">未連線</b>
+        <span>IMU 設定</span><b id="imuCfg">—</b>
+        <span>收到</span><b id="imuCount">0</b>
+        <span>速率／漏收</span><b id="imuRate">—</b>
+        <span>電量</span><b id="batt">—</b>
+      </div>
+      <p class="muted">連線後手臂自然垂下靜止 2 秒（離線重算時用開頭當校正）。</p>
+    </div>
+    <div class="card" style="margin-top:10px">
+      <h2>3. 相機</h2>
+      <div class="row">
+        <select id="cam"></select>
+        <select id="res"><option value="1280x720">720p</option><option value="1920x1080">1080p</option></select>
+        <select id="fps"><option>60</option><option>30</option></select>
+        <label class="inline"><input type="checkbox" id="chkAudio" checked> 錄音</label>
+      </div>
+      <div class="row"><button id="btnCam">開啟相機</button><span id="camInfo" class="muted"></span></div>
+    </div>
+    <div class="card" style="margin-top:10px">
+      <h2>4. 存檔</h2>
+      <div class="row"><button id="btnDir">選擇存檔資料夾</button><span id="dirInfo" class="muted">沒選：停止後下載（錄影中會先暫存在瀏覽器，當掉可恢復）</span></div>
+      <div class="row" id="dl"></div>
+      <div id="recover"></div>
+      <ol class="steps muted">
+        <li>連手環 → 開相機 → 開始錄製</li>
+        <li>按「sync」→ 面向鏡頭拍手 3 下</li>
+        <li>照 SOP 每段開始時按段落鈕</li>
+        <li>結束：再拍手 → 停止 → 存檔</li>
+        <li>電腦：<code>python collect_app/autolabel.py run 資料夾/S01_d1</code></li>
+      </ol>
+    </div>
+    <div class="card" style="margin-top:10px"><h2>紀錄</h2><div id="log"></div></div>
+  </aside>
+</main>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const U = (x) => typeof x === "number" ? `0000${x.toString(16).padStart(4, "0")}-0000-1000-8000-00805f9b34fb` : x;
+const BLOCKS = [["sync", "對時"], ["warmup", "熱身"], ["drill_shot", "定點投籃"], ["drill_pass", "傳球"],
+                ["drill_dribble", "運球"], ["drill_other", "其他動作"], ["scrimmage", "比賽"], ["rest", "休息"]];
+const ACC = { 0: 2, 1: 4, 2: 8, 3: 16 }, GYR = { 0: 250, 1: 500, 2: 1000, 3: 2000 }, RATE = { 0: 10, 1: 20, 2: 50, 3: 100, 4: 200 };
+
+let device = null, server = null, cfg = { acc: 16, gyro: 2000, rate: 50 };
+let imu = [];            // [perf_ms, device_ms, ax, ay, az, gx, gy, gz]
+let results = [];        // [epoch_s, hex]
+let marks = [];          // {perf, label, note}
+let stream = null, rec = null, chunks = [], recMime = "", t0 = null, t0Frame = null, tStop = null;
+let dir = null;
+let wake = null, demoTimer = null, wantBand = false, lastDev = null, lost = 0, curBlock = "";
+
+function log(s) { const d = $("log"); d.textContent = new Date().toLocaleTimeString() + "  " + s + "\n" + d.textContent; }
+function flash(s) { const f = $("flash"); f.textContent = s; f.style.opacity = 1; clearTimeout(flash.t); flash.t = setTimeout(() => (f.style.opacity = 0), 1300); }
+function prefix() { return `${$("subj").value.trim() || "S00"}_${$("day").value}`; }
+function bandState(s, cls) { $("bandState").textContent = s; $("bandDot").className = "dot " + (cls || ""); }
+
+// ---------------------------------------------------------------- blocks / marks
+for (const [k, zh] of BLOCKS) {
+  const b = document.createElement("button");
+  b.textContent = `${zh}（${k}）`; b.dataset.k = k;
+  b.onclick = () => addMark("block", k, zh);
+  $("blocks").appendChild(b);
+}
+function addMark(label, note, zh) {
+  if (t0 === null) { flash("還沒開始錄製"); return; }
+  marks.push({ perf: performance.now(), label, note });
+  if (label === "block") {
+    curBlock = note; $("blockNow").textContent = zh || note;
+    for (const b of $("blocks").children) b.classList.toggle("cur", b.dataset.k === note);
+  }
+  flash((zh || label) + "  " + fmt((performance.now() - t0) / 1000));
+}
+$("btnClap").onclick = () => addMark("clap", "按鈕（約略）", "拍手");
+$("btnMark").onclick = () => { const n = prompt("註記內容（例如：斷線、重做、球出界）", ""); if (n !== null) addMark("mark", n, "註記"); };
+const fmt = (s) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`;
+
+// ---------------------------------------------------------------- band (Web Bluetooth)
+function onImu(ev) {
+  const dv = ev.target.value;
+  if (dv.byteLength < 16) return;
+  const v = [0, 2, 4, 6, 8, 10].map((o) => dv.getInt16(o, true));
+  pushImu(performance.now(), dv.getUint32(12, true), v);
+}
+function pushImu(perf, dms, v) {
+  if (lastDev !== null) { const k = Math.round((dms - lastDev) / (1000 / cfg.rate)); if (k > 1 && k < 500) lost += k - 1; }
+  lastDev = dms;
+  imu.push([perf, dms, ...v]);
+}
+function onResult(ev) {
+  const b = new Uint8Array(ev.target.value.buffer);
+  results.push([Date.now() / 1000, Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("")]);
+}
+async function charOf(svc, ch) { return (await server.getPrimaryService(U(svc))).getCharacteristic(U(ch)); }
+
+async function subscribe() {
+  try {
+    const c = await charOf(0xff00, 0xff90);
+    const b = new Uint8Array((await c.readValue()).buffer);
+    cfg = { acc: ACC[b[0]] || 16, gyro: GYR[b[1]] || 2000, rate: RATE[b[2]] || 50 };
+  } catch (e) { log("讀 FF90 失敗，假設 16 g／2000 dps／50 Hz：" + e.message); }
+  $("imuCfg").textContent = `${cfg.acc} g／${cfg.gyro} dps／${cfg.rate} Hz`;
+  if (cfg.acc !== 16 || cfg.gyro !== 2000 || cfg.rate !== 50) log("⚠ IMU 設定和訓練資料不同（16 g／2000 dps／50 Hz）");
+  try { const c = await charOf(0x180f, 0x2a19); $("batt").textContent = (await c.readValue()).getUint8(0) + " %"; } catch (e) { /* optional */ }
+  const ch = await charOf(0x1600, 0x1603);
+  ch.addEventListener("characteristicvaluechanged", onImu);
+  await ch.startNotifications();
+  if ($("chkResult").checked) {
+    try {
+      const [s, c] = $("resUuid").value.split(",").map((x) => parseInt(x, 16));
+      const rc = await charOf(s, c);
+      rc.addEventListener("characteristicvaluechanged", onResult);
+      await rc.startNotifications();
+      log("同時記錄手環結果 " + $("resUuid").value);
+    } catch (e) { log("訂閱手環結果失敗：" + e.message); }
+  }
+  bandState("連線中，收 IMU", "ok");
+}
+async function connect() {
+  server = await device.gatt.connect();
+  await subscribe();
+  $("btnImuCfg").disabled = false;
+}
+$("btnBand").onclick = async () => {
+  if (!navigator.bluetooth) { bandState("這個瀏覽器不支援 Web Bluetooth（用 Chrome／Edge；iPhone 不行）", "bad"); return; }
+  try {
+    let opt = [0x1600, 0xff00, 0x180f, 0x180a, 0x1900];
+    const s = parseInt(($("resUuid").value.split(",")[0] || "0"), 16); if (s) opt.push(s);
+    device = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: opt.map(U) });
+    device.addEventListener("gattserverdisconnected", reconnect);
+    wantBand = true;
+    bandState("連線中…", "wait");
+    await connect();
+    log("已連線 " + (device.name || device.id));
+  } catch (e) { bandState("連線失敗：" + e.message, "bad"); }
+};
+async function reconnect() {
+  $("btnImuCfg").disabled = true;
+  if (!wantBand) return;
+  bandState("斷線，重新連線中…", "wait");
+  if (t0 !== null) marks.push({ perf: performance.now(), label: "mark", note: "手環斷線" });
+  log("手環斷線，自動重連");
+  for (let i = 0; wantBand && i < 1000; i++) {
+    await new Promise((r) => setTimeout(r, Math.min(5000, 1000 * (i + 1))));
+    try { await connect(); log("已重新連線"); if (t0 !== null) marks.push({ perf: performance.now(), label: "mark", note: "手環重連" }); return; }
+    catch (e) { bandState(`重連失敗 ${i + 1} 次，繼續試`, "wait"); }
+  }
+}
+$("btnImuCfg").onclick = async () => {
+  if (!confirm("寫入手環 IMU 設定 16 g／2000 dps／50 Hz？（訓練資料的設定）")) return;
+  try {
+    await (await charOf(0xff00, 0xff90)).writeValueWithResponse(Uint8Array.of(3, 3, 2));
+    cfg = { acc: 16, gyro: 2000, rate: 50 }; $("imuCfg").textContent = "16 g／2000 dps／50 Hz"; log("已寫入 IMU 設定");
+  } catch (e) { log("寫入失敗：" + e.message); }
+};
+$("chkDemo").onchange = () => {
+  clearInterval(demoTimer); demoTimer = null;
+  if (!$("chkDemo").checked) { bandState("未連線"); return; }
+  let n = 0; const base = 100000;
+  demoTimer = setInterval(() => {                 // 50 Hz fake: still arm + a swing every 3 s
+    const t = n / 50, ph = t % 3, sw = ph < 0.6 ? Math.sin(Math.PI * ph / 0.6) : 0;
+    const v = [Math.round(-2048 + 1500 * sw), Math.round(300 * Math.sin(t)), Math.round(100 + 900 * sw),
+               Math.round(6000 * sw), Math.round(-3000 * sw), Math.round(200 * Math.sin(3 * t))];
+    if (Math.random() > 0.03) pushImu(performance.now(), base + 20 * n, v);
+    n++;
+  }, 20);
+  bandState("示範模式（假 IMU）", "ok");
+};
+
+// ---------------------------------------------------------------- camera
+async function listCams() {
+  try {
+    const devs = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "videoinput");
+    const keep = $("cam").value;
+    $("cam").innerHTML = devs.map((d, i) => `<option value="${d.deviceId}">${d.label || "相機 " + (i + 1)}</option>`).join("");
+    if (keep) $("cam").value = keep;
+  } catch (e) { log("列相機失敗：" + e.message); }
+}
+$("btnCam").onclick = async () => {
+  if (!navigator.mediaDevices) { $("camInfo").textContent = "需要 https 或 localhost 才能用相機"; return; }
+  if (stream) stream.getTracks().forEach((t) => t.stop());
+  const [w, h] = $("res").value.split("x").map(Number), fps = Number($("fps").value);
+  const video = { width: { ideal: w }, height: { ideal: h }, frameRate: { ideal: fps } };
+  if ($("cam").value) video.deviceId = { exact: $("cam").value }; else video.facingMode = "environment";
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video, audio: $("chkAudio").checked });
+    $("preview").srcObject = stream;
+    const s = stream.getVideoTracks()[0].getSettings();
+    $("camInfo").textContent = `${s.width}×${s.height} @ ${Math.round(s.frameRate || 0)} fps`;
+    $("btnRec").disabled = false;
+    listCams();
+  } catch (e) { $("camInfo").textContent = "開不了相機：" + e.message; }
+};
+listCams();
+
+// ---------------------------------------------------------------- saving
+$("btnDir").onclick = async () => {
+  if (!window.showDirectoryPicker) { $("dirInfo").textContent = "這個瀏覽器不能選資料夾（手機）：停止後下載"; return; }
+  try { dir = await window.showDirectoryPicker({ mode: "readwrite" }); $("dirInfo").textContent = "存到：" + dir.name; }
+  catch (e) { /* cancelled */ }
+};
+async function saveText(name, text) {
+  const blob = new Blob(["﻿" + text], { type: "text/csv" });
+  return saveBlob(name, blob);
+}
+async function saveBlob(name, blob) {
+  if (dir) {
+    const fh = await dir.getFileHandle(name, { create: true });
+    const w = await fh.createWritable(); await w.write(blob); await w.close();
+    log("已存 " + name);
+    return;
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = name; a.textContent = name;
+  a.className = "muted"; $("dl").appendChild(a); a.click();
+}
+
+// ---------------------------------------------------------------- recording
+function pickMime() {
+  const c = ["video/mp4;codecs=avc1,mp4a", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"];
+  return c.find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || "";
+}
+$("btnRec").onclick = async () => { if (rec && rec.state === "recording") stop(); else start(); };
+
+// Everything recorded goes to IndexedDB as it arrives (video chunks every second, IMU every 5 s,
+// marks on change), so a crashed tab / dead phone keeps what was recorded: reopen the page and
+// use "恢復". A normal stop assembles the files from there and then deletes them.
+let sid = null, nPart = 0, imuFlushed = 0, flushTimer = null;
+const dbp = new Promise((res, rej) => {
+  if (!window.indexedDB) { rej(new Error("no IndexedDB")); return; }
+  const r = indexedDB.open("collect_rec", 1);
+  r.onupgradeneeded = () => {
+    const d = r.result;
+    d.createObjectStore("sess", { keyPath: "sid" });
+    d.createObjectStore("parts", { autoIncrement: true }).createIndex("sid", "sid");
+  };
+  r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+});
+dbp.catch((e) => log("瀏覽器資料庫不能用，錄影只放記憶體：" + e.message));
+function tx(store, mode, fn) {
+  return dbp.then((d) => new Promise((res, rej) => {
+    const t = d.transaction(store, mode); const out = fn(t.objectStore(store));
+    t.oncomplete = () => res(out && out.result); t.onerror = () => rej(t.error);
+  }));
+}
+const dbPut = (store, v) => tx(store, "readwrite", (s) => s.put(v));
+const dbParts = (id) => tx("parts", "readonly", (s) => s.index("sid").getAll(id));
+const dbSessions = () => tx("sess", "readonly", (s) => s.getAll());
+async function dbDrop(id) {
+  await tx("parts", "readwrite", (s) => { s.index("sid").openCursor(IDBKeyRange.only(id)).onsuccess = (e) => { const c = e.target.result; if (c) { c.delete(); c.continue(); } }; });
+  await tx("sess", "readwrite", (s) => s.delete(id));
+}
+const imuCsv = (rows) => rows.map((r) => [(r[0] - t0).toFixed(1), ...r.slice(1)].join(",")).join("\r\n");
+const marksCsv = (ms, base) => "t_s,label,note\r\n" + ms.map((m) => `${((m.perf - base) / 1000).toFixed(3)},${m.label},"${(m.note || "").replace(/"/g, '""')}"`).join("\r\n") + "\r\n";
+function metaNow() {
+  const s = stream ? stream.getVideoTracks()[0].getSettings() : {};
+  return {
+    subject: $("subj").value.trim(), day: $("day").value, hand: $("hand").value,
+    started_at: new Date(Date.now() - (performance.now() - t0)).toISOString(),
+    acc_fsr_g: cfg.acc, gyro_fsr_dps: cfg.gyro, rate_hz: cfg.rate,
+    band: device ? (device.name || device.id) : ($("chkDemo").checked ? "demo" : null),
+    video: { mime: recMime, width: s.width, height: s.height, fps: s.frameRate },
+    first_frame_capture_ms: t0Frame !== null ? +(t0Frame - t0).toFixed(1) : null,
+    user_agent: navigator.userAgent, tool: "collect_app/recorder.html v1.1",
+  };
+}
+async function flush() {                             // IMU rows + marks + meta into the database
+  if (!sid || t0 === null) return;
+  const rows = imu.filter((r) => r[0] >= t0 - 5000).slice(imuFlushed);
+  imuFlushed += rows.length;
+  try {
+    if (rows.length) await dbPut("parts", { sid, kind: "i", data: imuCsv(rows) });
+    await dbPut("sess", { sid, prefix: prefix(), ext: recExt(), marks: marksCsv(marks, t0), meta: metaNow(), when: Date.now() });
+  } catch (e) { log("寫入瀏覽器資料庫失敗：" + e.message); }
+}
+const recExt = () => (recMime.startsWith("video/mp4") ? "mp4" : "webm");
+
+async function start() {
+  if (!stream) return;
+  if (!imu.length && !$("chkDemo").checked && !confirm("手環沒有資料。只錄影片？")) return;
+  recMime = pickMime();
+  chunks = []; marks = []; t0 = null; t0Frame = null; curBlock = ""; $("dl").innerHTML = "";
+  sid = `${prefix()}_${Date.now()}`; nPart = 0; imuFlushed = 0;
+  let useDb = true;
+  try { await dbp; } catch (e) { useDb = false; }
+  rec = new MediaRecorder(stream, { mimeType: recMime, videoBitsPerSecond: 8e6 });
+  rec.ondataavailable = (e) => {
+    if (!e.data.size) return;
+    if (useDb) dbPut("parts", { sid, kind: "v", n: nPart++, data: e.data }).catch((err) => { log("影片片段寫不進資料庫，改放記憶體：" + err.message); useDb = false; chunks.push(e.data); });
+    else chunks.push(e.data);
+  };
+  rec.onstart = () => {
+    t0 = performance.now();
+    const v = $("preview");                          // capture time of the first frame after start
+    if (v.requestVideoFrameCallback) v.requestVideoFrameCallback((now, m) => { t0Frame = m.captureTime || m.expectedDisplayTime || now; });
+    $("badge").classList.add("on");
+    $("btnRec").textContent = "■ 停止";
+    log(`開始錄製 ${prefix()}（${recMime || "預設格式"}）`);
+    flushTimer = setInterval(flush, 5000);
+  };
+  rec.onstop = () => finish(useDb);
+  rec.start(1000);
+  try { wake = await navigator.wakeLock?.request("screen"); } catch (e) { /* optional */ }
+}
+function stop() { tStop = performance.now(); rec.stop(); }
+
+async function finish(useDb) {
+  clearInterval(flushTimer);
+  $("badge").classList.remove("on"); $("badge").textContent = "存檔中…"; $("btnRec").textContent = "● 開始錄製";
+  try { wake && (await wake.release()); } catch (e) { /* ignore */ }
+  const p = prefix(), ext = recExt();
+  try {
+    await new Promise((r) => setTimeout(r, 300));   // let the last chunk reach the database
+    let video;
+    if (useDb) {
+      const parts = (await dbParts(sid)).filter((x) => x.kind === "v").sort((a, b) => a.n - b.n);
+      video = new Blob(parts.map((x) => x.data).concat(chunks), { type: recMime || "video/webm" });
+    } else video = new Blob(chunks, { type: recMime || "video/webm" });
+    await saveBlob(`${p}_video.${ext}`, video);
+    const rows = imu.filter((r) => r[0] >= t0 - 5000 && r[0] <= tStop + 2000);   // 5 s before: calibration pose
+    await saveText(`${p}_imu.csv`, "t_ms,device_ms,ax,ay,az,gx,gy,gz\r\n" + imuCsv(rows) + "\r\n");
+    await saveText(`${p}_marks.csv`, marksCsv(marks, t0));
+    if (results.length) await saveText(`${p}_band.csv`, results.map((r) => r.join(",")).join("\r\n") + "\r\n");
+    const meta = Object.assign(metaNow(), { duration_s: +((tStop - t0) / 1000).toFixed(2), imu_rows: rows.length, imu_lost_est: lost });
+    meta.video.file = `${p}_video.${ext}`;
+    await saveText(`${p}_meta.json`, JSON.stringify(meta, null, 1));
+    log(`完成：影片 ${(video.size / 1e6).toFixed(1)} MB，IMU ${rows.length} 筆，段落／註記 ${marks.length} 個`);
+    flash("已存檔");
+    if (useDb && !dir) log("手機下載完成前請不要關頁；確定檔案都在之後，暫存會在下次開頁時列出，可以刪除");
+    else if (useDb) await dbDrop(sid);
+  } catch (e) { log("存檔失敗（錄影還在瀏覽器資料庫，重開頁面可恢復）：" + e.message); alert("存檔失敗：" + e.message); }
+  sid = null;
+  $("badge").textContent = "待機"; t0 = null; $("blockNow").textContent = "";
+  for (const b of $("blocks").children) b.classList.remove("cur");
+  listRecover();
+}
+
+// ---------------------------------------------------------------- recovery
+async function listRecover() {
+  let ss = [];
+  try { ss = (await dbSessions()).filter((x) => x.sid !== sid); } catch (e) { return; }
+  const box = $("recover");
+  box.innerHTML = ss.length ? '<div class="muted">瀏覽器裡的錄影暫存（沒存成功或還沒刪）：</div>' : "";
+  for (const s of ss) {
+    const row = document.createElement("div"); row.className = "row";
+    row.innerHTML = `<span>${s.prefix}　${new Date(s.when).toLocaleString()}</span>`;
+    const b1 = document.createElement("button"); b1.textContent = "恢復存檔";
+    const b2 = document.createElement("button"); b2.textContent = "刪除";
+    b1.onclick = () => recoverOne(s);
+    b2.onclick = async () => { if (confirm(`刪除 ${s.prefix} 的暫存？（無法復原）`)) { await dbDrop(s.sid); listRecover(); } };
+    row.append(b1, b2); box.appendChild(row);
+  }
+}
+async function recoverOne(s) {
+  const parts = await dbParts(s.sid);
+  const v = parts.filter((x) => x.kind === "v").sort((a, b) => a.n - b.n);
+  const im = parts.filter((x) => x.kind === "i").map((x) => x.data);
+  const p = s.prefix + "_recovered";
+  await saveBlob(`${p}_video.${s.ext}`, new Blob(v.map((x) => x.data), { type: s.meta.video.mime || "video/webm" }));
+  await saveText(`${p}_imu.csv`, "t_ms,device_ms,ax,ay,az,gx,gy,gz\r\n" + im.join("\r\n") + "\r\n");
+  await saveText(`${p}_marks.csv`, s.marks);
+  await saveText(`${p}_meta.json`, JSON.stringify(Object.assign({}, s.meta, { recovered: true, video_chunks: v.length }), null, 1));
+  log(`已恢復 ${p}：影片 ${v.length} 秒片段、IMU ${im.length} 批`);
+}
+listRecover();
+
+// ---------------------------------------------------------------- live view
+const cv = $("chart"), g = cv.getContext("2d");
+function draw() {
+  const now = performance.now();
+  if (t0 !== null) $("badge").textContent = "● " + fmt((now - t0) / 1000);
+  $("imuCount").textContent = imu.length;
+  const recent = imu.filter((r) => r[0] > now - 10000);
+  if (recent.length > 1) {
+    const hz = (recent.length - 1) / ((recent.at(-1)[0] - recent[0][0]) / 1000);
+    $("imuRate").textContent = `${hz.toFixed(1)} Hz／漏 ${lost}`;
+  }
+  const W = cv.width = cv.clientWidth * devicePixelRatio, H = cv.height = 90 * devicePixelRatio;
+  g.clearRect(0, 0, W, H);
+  const ka = cfg.acc / 32768, kg = cfg.gyro / 32768;
+  const line = (f, col, scale) => {
+    g.strokeStyle = col; g.lineWidth = 1.5 * devicePixelRatio; g.beginPath();
+    recent.forEach((r, i) => { const x = W * (1 - (now - r[0]) / 10000), y = H - Math.min(1, f(r) / scale) * (H - 4) - 2; i ? g.lineTo(x, y) : g.moveTo(x, y); });
+    g.stroke();
+  };
+  line((r) => Math.hypot(r[2], r[3], r[4]) * ka, "#ea580c", 4);
+  line((r) => Math.hypot(r[5], r[6], r[7]) * kg, "#2563eb", 500);
+  if (recent.length && now - recent.at(-1)[0] > 1000 && (wantBand || demoTimer)) bandState("超過 1 秒沒收到 IMU", "wait");
+  else if (recent.length && wantBand) bandState("連線中，收 IMU", "ok");
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+window.addEventListener("beforeunload", (e) => { if (t0 !== null) { e.preventDefault(); e.returnValue = ""; } });
+</script>
+</body>
+</html>
